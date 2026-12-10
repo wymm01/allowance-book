@@ -1,0 +1,9 @@
+{"id": 1, "type": "expense", "date": "2026-12-10", "amount": 7000, "category": "etc", "memo": "수정한 메모", "tags": ["daily"]}
+{"id": 3, "type": "expense", "date": "2026-12-10", "amount": 5000, "category": "food", "memo": "snack", "tags": ["daily"]}
+{"id": 4, "type": "expense", "date": "2026-12-10", "amount": 5000, "category": "food", "memo": "snack", "tags": ["daily"]}
+{"id": 5, "type": "expense", "date": "2026-12-10", "amount": 5000, "category": "food", "memo": "떡볶이", "tags": ["snack", "daily"]}
+{"id": 6, "type": "income", "date": "2026-12-01", "amount": 30000, "category": "etc", "memo": "allowance", "tags": []}
+{"id": 7, "type": "expense", "date": "2026-12-05", "amount": 12000, "category": "transport", "memo": "bus", "tags": []}
+{"id": 8, "type": "expense", "date": "2026-11-03", "amount": 8000, "category": "food", "memo": "점심", "tags": ["lunch", "daily"]}
+{"id": 9, "type": "income", "date": "2026-11-10", "amount": 50000, "category": "etc", "memo": "용돈", "tags": []}
+{"id": 10, "type": "expense", "date": "2026-11-15", "amount": 1500, "category": "transport", "memo": "지하철", "tags": []}

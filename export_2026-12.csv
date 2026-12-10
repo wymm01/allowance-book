@@ -1,0 +1,7 @@
+date,type,category,amount,memo,tags
+2026-12-10,expense,etc,7000,수정한 메모,daily
+2026-12-10,expense,food,5000,snack,daily
+2026-12-10,expense,food,5000,snack,daily
+2026-12-10,expense,food,5000,떡볶이,"snack,daily"
+2026-12-01,income,etc,30000,allowance,
+2026-12-05,expense,transport,12000,bus,

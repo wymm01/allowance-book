@@ -1,0 +1,4 @@
+date,type,category,amount,memo,tags
+2026-11-03,expense,food,8000,점심,"lunch,daily"
+2026-11-10,income,etc,50000,용돈,
+2026-11-15,expense,transport,1500,지하철,

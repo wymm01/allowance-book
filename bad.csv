@@ -1,0 +1,4 @@
+date,type,category,amount,memo,tags
+2026-13-40,expense,food,8000,날짜오류,
+2026-11-20,expense,없는카테고리,3000,카테고리오류,
+2026-11-21,expense,food,-100,금액오류,

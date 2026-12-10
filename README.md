@@ -207,7 +207,7 @@ date,type,category,amount,memo,tags
 | 목록 | ![list](screenshots/07_list_command.png) |
 | 검색 | ![search](screenshots/08_search_command.png) |
 | 월별 요약 | ![summary](screenshots/09_summary_command.png) |
-| 예산 | ![budget](screenshots/10_budget_command.png) |
+| 예산 | ![budget 1](screenshots/10_budget_command_1.png) ![budget 2](screenshots/10_budget_command_2.png) |
 | 카테고리 | ![category](screenshots/11_category.png) |
 | 수정/삭제 | ![update-delete](screenshots/12_update_delete.png) |
 | 가져오기/내보내기 | ![export-import](screenshots/13_export_import.png) |

@@ -10,6 +10,57 @@
 - 외부 라이브러리 없음 (표준 라이브러리만 사용, `pip install` 불필요)
 - 옵션 표기는 `-`로 통일 (예: `-help`, `-limit`, `-month`)
 
+## 빠른 시작 (1분 데모)
+
+받는 사람의 컴퓨터에 **Python 3.10 이상**과 **Git**만 있으면 됩니다. (`pip install` 불필요)
+
+### 1) 받아서 실행하기
+
+```
+git clone https://github.com/wymm01/allowance-book.git
+cd allowance-book
+python -m budget_app -help
+```
+
+명령어 10개(`add`, `list`, `search`, `update`, `delete`, `summary`, `budget`, `category`, `export`, `import`)가 보이면 준비 끝입니다.
+
+### 2) 데모 따라 하기
+
+예시 데이터 `demo.csv`(12월 거래 6건)로 전체 흐름을 체험합니다. `-data-dir demo_data`를 붙이면 **별도 폴더**에 저장되어 내 진짜 데이터와 섞이지 않습니다.
+
+| 순서 | 명령 | 기대하는 결과 |
+|---|---|---|
+| 1 | `python -m budget_app import -from demo.csv -data-dir demo_data` | `✅ 6건을 가져왔어요.` |
+| 2 | `python -m budget_app list -data-dir demo_data` | 거래 6건이 최신순으로 출력 |
+| 3 | `python -m budget_app budget set -month 2026-12 -amount 250000 -data-dir demo_data` | `✅ 2026-12 예산을 250,000원으로 저장했어요.` |
+| 4 | `python -m budget_app summary -month 2026-12 -data-dir demo_data` | 총지출 267,000원, 사용률 106.8%, **예산 초과 경고** |
+| 5 | `python -m budget_app search -category food -data-dir demo_data` | food 거래 2건 |
+| 6 | `python -m budget_app update -id 2 -amount 9000 -memo "점심(수정)" -data-dir demo_data` | 2번 거래가 수정됨 |
+| 7 | `python -m budget_app delete -id 6 -data-dir demo_data` | `✅ id 6번 거래를 삭제했어요.` (월세 삭제) |
+| 8 | `python -m budget_app summary -month 2026-12 -data-dir demo_data` | 총지출 67,500원, 사용률 27.0%, **경고가 사라지고 남은 예산 표시** |
+| 9 | `python -m budget_app search -from 2026-12-31 -to 2026-12-01 -data-dir demo_data` | `⚠ 원인` + `💡 해결 힌트` 출력 (종료 코드 1) |
+| 10 | `python -m budget_app export -month 2026-12 -out demo_export.csv -data-dir demo_data` | `✅ 5건을 'demo_export.csv' 파일로 내보냈어요.` |
+
+4번 결과 예시입니다.
+
+```
+=== 2026-12 월별 요약 (거래 6건) ===
+총 수입 :      300,000원
+총 지출 :      267,000원
+잔액    :       33,000원
+
+예산    :      250,000원
+사용률  :       106.8%
+⚠ 경고: 예산을 17,000원 초과했어요!
+
+--- 카테고리별 지출 TOP 3 ---
+1. rent            200,000원  (74.9%)
+2. etc              45,000원  (16.9%)
+3. food             20,500원  (7.7%)
+```
+
+거래를 직접 입력해 보려면 `python -m budget_app add -data-dir demo_data`를 실행하고 질문에 답하면 됩니다. 데모가 끝나면 `demo_data` 폴더와 `demo_export.csv` 파일을 지우면 됩니다.
+
 ## 실행 방법
 
 프로젝트 폴더(`allowance-book`) 안에서 실행합니다.
@@ -37,6 +88,7 @@ python -m budget_app list -data-dir my_data
 allowance-book/
 ├── README.md
 ├── benchmark.py         # 거래 10만 건 성능 측정 도구 (임시 폴더에서만 실험)
+├── demo.csv             # 빠른 시작 데모용 예시 거래 6건
 ├── budget_app/
 │   ├── __init__.py      # 패키지 표시
 │   ├── __main__.py      # python -m budget_app 시작점

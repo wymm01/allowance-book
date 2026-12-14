@@ -1,4 +1,4 @@
-{"id": 1, "type": "expense", "date": "2026-12-10", "amount": 7000, "category": "etc", "memo": "수정한 메모", "tags": ["daily"]}
+{"id": 1, "type": "expense", "date": "2026-12-10", "amount": 7000, "category": "etc", "memo": "백업 테스트", "tags": ["daily"]}
 {"id": 3, "type": "expense", "date": "2026-12-10", "amount": 5000, "category": "food", "memo": "snack", "tags": ["daily"]}
 {"id": 4, "type": "expense", "date": "2026-12-10", "amount": 5000, "category": "food", "memo": "snack", "tags": ["daily"]}
 {"id": 5, "type": "expense", "date": "2026-12-10", "amount": 5000, "category": "food", "memo": "떡볶이", "tags": ["snack", "daily"]}

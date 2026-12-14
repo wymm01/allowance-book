@@ -11,6 +11,7 @@ from typing import Callable
 from .errors import BudgetError
 
 Command = Callable[[argparse.Namespace], int]
+Check = Callable[[argparse.Namespace], None]
 
 
 def handle_errors(func: Command) -> Command:
@@ -35,7 +36,7 @@ def handle_errors(func: Command) -> Command:
             return 1
         except (json.JSONDecodeError, KeyError, ValueError):
             print("⚠ 데이터 파일의 내용이 올바르지 않아요.")
-            print("💡 해결 힌트: data 폴더의 .jsonl 파일에 깨진 줄이 없는지 확인해 보세요.")
+            print("💡 해결 힌트: data 폴더의 .jsonl 파일에 깨진 줄이 없는지 확인해 보세요. (문제가 계속되면 .bak 백업 파일로 되돌릴 수 있어요)")
             return 1
         except PermissionError:
             print("⚠ 파일을 읽거나 쓸 권한이 없어요.")
@@ -51,6 +52,23 @@ def handle_errors(func: Command) -> Command:
             return 1
 
     return wrapper
+
+
+def validate_args(*checks: Check) -> Callable[[Command], Command]:
+    """명령을 실행하기 전에 입력값(옵션)을 먼저 검사해요. (입력 검증 데코레이터)
+    검사 함수(validators.py)를 여러 개 끼울 수 있고, 하나라도 실패하면 명령은 실행되지 않아요.
+    사용 예:  @validate_args(check_date_order)"""
+
+    def decorator(func: Command) -> Command:
+        @functools.wraps(func)
+        def wrapper(args: argparse.Namespace) -> int:
+            for check in checks:
+                check(args)  # 문제가 있으면 BudgetError 가 발생해요.
+            return func(args)
+
+        return wrapper
+
+    return decorator
 
 
 def log_command(func: Command) -> Command:

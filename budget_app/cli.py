@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from .csv_io import convert_csv_row, export_transactions, read_csv_rows
-from .decorators import handle_errors, log_command, timed
+from .decorators import handle_errors, log_command, timed, validate_args
 from .errors import BudgetError
 from .models import Transaction
 from .services import (
@@ -16,7 +16,15 @@ from .services import (
     top_expense_categories,
 )
 from .storage import BudgetStore, CategoryStore, TransactionRepository
-from .validators import parse_amount, parse_date, parse_tags, parse_type
+from .validators import (
+    check_date_order,
+    check_export_period,
+    check_update_has_changes,
+    parse_amount,
+    parse_date,
+    parse_tags,
+    parse_type,
+)
 
 
 # ---------------------------------------------------------------
@@ -85,15 +93,6 @@ def amount_arg(text: str) -> int:
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
-def check_date_range(date_from: str | None, date_to: str | None) -> None:
-    """시작 날짜가 끝 날짜보다 늦으면 오류를 내요."""
-    if date_from and date_to and date_from > date_to:
-        raise BudgetError(
-            "-from 날짜가 -to 날짜보다 늦어요.",
-            "두 날짜의 순서를 바꿔서 다시 입력해 보세요. 예: -from 2026-12-01 -to 2026-12-31",
-        )
-
-
 def format_transaction(t: Transaction) -> str:
     """거래 1건을 한 줄 글자로 예쁘게 바꿔요."""
     sign = "+" if t.type == "income" else "-"
@@ -140,7 +139,7 @@ def cmd_add(args: argparse.Namespace) -> int:
     tags = parse_tags(input("태그 (선택, 쉼표로 구분, 없으면 Enter): "))
 
     transaction = Transaction(
-        id=repo.next_id(),
+        id=0,  # 임시 번호예요. 저장할 때 저장소가 진짜 번호를 정해줘요.
         type=type_,
         date=date,
         amount=amount,
@@ -148,8 +147,8 @@ def cmd_add(args: argparse.Namespace) -> int:
         memo=memo,
         tags=tags,
     )
-    repo.add(transaction)
-    print(f"✅ 저장했어요! 거래 id: {transaction.id}")
+    saved = repo.add(transaction)
+    print(f"✅ 저장했어요! 거래 id: {saved.id}")
     return 0
 
 
@@ -173,11 +172,10 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 @handle_errors
 @log_command
+@validate_args(check_date_order)
 @timed
 def cmd_search(args: argparse.Namespace) -> int:
     """search 명령: 조건에 맞는 거래를 최신순으로 보여줘요."""
-    check_date_range(args.date_from, args.date_to)
-
     repo = TransactionRepository(args.data_dir)
     category = CategoryStore.normalize(args.category) if args.category else None
 
@@ -204,6 +202,7 @@ def cmd_search(args: argparse.Namespace) -> int:
 
 @handle_errors
 @log_command
+@validate_args(check_update_has_changes)
 def cmd_update(args: argparse.Namespace) -> int:
     """update 명령(옵션 방식): 바꾸고 싶은 항목만 옵션으로 적어요."""
     changes: dict[str, Any] = {}
@@ -225,12 +224,6 @@ def cmd_update(args: argparse.Namespace) -> int:
                 f"먼저 'category add {category}'로 등록하거나, 'category list'로 목록을 확인해 보세요.",
             )
         changes["category"] = category
-
-    if not changes:
-        raise BudgetError(
-            "바꿀 내용이 없어요.",
-            "-date, -type, -category, -amount, -memo, -tags 중 하나 이상을 함께 입력해 주세요.",
-        )
 
     repo = TransactionRepository(args.data_dir)
     updated = repo.update(args.transaction_id, changes)
@@ -411,25 +404,14 @@ def cmd_category_remove(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------
 @handle_errors
 @log_command
+@validate_args(check_export_period)
 @timed
 def cmd_export(args: argparse.Namespace) -> int:
     """export 명령: 조건에 맞는 거래를 CSV 파일로 저장해요."""
-    if args.month and (args.date_from or args.date_to):
-        raise BudgetError(
-            "-month 와 -from/-to 는 함께 쓸 수 없어요.",
-            "둘 중 하나만 골라 다시 입력해 보세요.",
-        )
-    if not (args.month or args.date_from or args.date_to):
-        raise BudgetError(
-            "내보낼 기간이 필요해요.",
-            "-month 2026-12 또는 -from 2026-12-01 -to 2026-12-31 처럼 기간을 알려주세요.",
-        )
-
     if args.month:
         date_from, date_to = f"{args.month}-01", f"{args.month}-31"
     else:
         date_from, date_to = args.date_from, args.date_to
-    check_date_range(date_from, date_to)
 
     repo = TransactionRepository(args.data_dir)
     matches = filter_transactions(repo.iter_all(), date_from=date_from, date_to=date_to)
@@ -475,8 +457,9 @@ def cmd_import(args: argparse.Namespace) -> int:
 
     # 2차: 검사를 통과했으니 저장해요.
     def build() -> Any:
-        for next_id, (_, row) in enumerate(read_csv_rows(args.source), start=repo.next_id()):
-            yield Transaction(id=next_id, **convert_csv_row(row, known))
+        for _, row in read_csv_rows(args.source):
+            # id=0 은 임시 번호예요. 저장소가 저장할 때 진짜 번호를 이어서 정해줘요.
+            yield Transaction(id=0, **convert_csv_row(row, known))
 
     count = repo.add_many(build())
     print(f"✅ {count}건을 가져왔어요.")

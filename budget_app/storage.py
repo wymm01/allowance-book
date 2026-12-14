@@ -2,23 +2,77 @@
 
 import json
 import os
+import shutil
+import time
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
+from .errors import BudgetError
 from .models import Transaction
 
 DEFAULT_CATEGORIES: list[str] = ["food", "transport", "rent", "etc"]
 
+LOCK_TIMEOUT_SECONDS: float = 5.0   # 다른 작업이 끝나기를 최대 몇 초 기다릴지
+LOCK_STALE_SECONDS: float = 60.0    # 이 시간보다 오래된 자물쇠는 '버려진 것'으로 봐요
 
-def write_lines_safely(path: Path, lines: list[str]) -> None:
+
+@contextmanager
+def file_lock(data_dir: Path) -> Iterator[None]:
+    """저장 폴더에 자물쇠 파일(.lock)을 걸어서, 동시에 두 곳에서 파일을 고치지 못하게 막아요.
+    사용 예:  with file_lock(self.data_dir): ... (이 안에서만 파일을 수정해요)"""
+    lock_path = data_dir / ".lock"
+    deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
+
+    while True:
+        try:
+            # O_EXCL: 파일이 이미 있으면 실패해요. (= 누가 이미 자물쇠를 잡고 있다는 뜻)
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                age = time.time() - lock_path.stat().st_mtime
+            except FileNotFoundError:
+                continue  # 그 사이에 자물쇠가 풀렸어요. 다시 시도!
+            if age > LOCK_STALE_SECONDS:
+                lock_path.unlink(missing_ok=True)  # 프로그램이 꺼지며 남은 낡은 자물쇠를 치워요.
+                continue
+            if time.monotonic() >= deadline:
+                raise BudgetError(
+                    "다른 작업이 데이터 파일을 사용 중이에요.",
+                    "잠시 후 다시 시도해 보세요. 계속 안 되면 data 폴더의 .lock 파일을 지워도 돼요.",
+                ) from None
+            time.sleep(0.1)
+
+    try:
+        yield
+    finally:
+        lock_path.unlink(missing_ok=True)
+
+
+def backup_file(path: Path) -> None:
+    """파일을 바꾸기 직전의 모습을 '파일이름.bak' 으로 한 벌 남겨둬요."""
+    if path.exists() and path.stat().st_size > 0:
+        shutil.copy2(path, path.with_name(path.name + ".bak"))
+
+
+def write_lines_safely(path: Path, lines: Iterable[str]) -> None:
     """파일 전체를 안전하게 다시 써요.
-    임시 파일에 먼저 다 쓴 뒤 교체해서, 쓰다가 멈춰도 원래 파일이 망가지지 않아요."""
+    1) 임시 파일(.tmp)에 먼저 다 쓰고  2) 기존 파일을 .bak 으로 백업한 뒤  3) 한 번에 교체해요.
+    중간에 멈춰도 원래 파일은 망가지지 않고, 실패하면 임시 파일은 지워져요."""
     tmp_path = path.with_name(path.name + ".tmp")
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        for line in lines:
-            f.write(line + "\n")
-    os.replace(tmp_path, path)  # 임시 파일을 진짜 파일 자리로 바꿔치기
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            for line in lines:
+                f.write(line + "\n")
+        backup_file(path)
+        os.replace(tmp_path, path)  # 임시 파일을 진짜 파일 자리로 바꿔치기
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 class TransactionRepository:
@@ -51,19 +105,27 @@ class TransactionRepository:
                 max_id = t.id
         return max_id + 1
 
-    def add(self, transaction: Transaction) -> None:
-        """거래 1건을 파일 맨 끝에 한 줄로 추가해요."""
-        with open(self.path, "a", encoding="utf-8") as f:
-            line = json.dumps(transaction.to_dict(), ensure_ascii=False)
-            f.write(line + "\n")
+    def add(self, transaction: Transaction) -> Transaction:
+        """거래 1건을 파일 맨 끝에 한 줄로 추가해요.
+        id는 자물쇠를 잡은 상태에서 새로 정해요. (동시에 저장해도 번호가 겹치지 않아요)
+        최종 id가 들어간 거래를 돌려줘요."""
+        with file_lock(self.data_dir):
+            saved = replace(transaction, id=self.next_id())
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(saved.to_dict(), ensure_ascii=False) + "\n")
+        return saved
 
     def add_many(self, transactions: Iterable[Transaction]) -> int:
-        """거래 여러 건을 한 번에 추가해요. 추가한 건수를 돌려줘요."""
+        """거래 여러 건을 한 번에 추가해요. 추가한 건수를 돌려줘요.
+        id는 자물쇠 안에서 이어지는 번호로 새로 정해요."""
         count = 0
-        with open(self.path, "a", encoding="utf-8") as f:
-            for t in transactions:
-                f.write(json.dumps(t.to_dict(), ensure_ascii=False) + "\n")
-                count += 1
+        with file_lock(self.data_dir):
+            first_id = self.next_id()
+            with open(self.path, "a", encoding="utf-8") as f:
+                for t in transactions:
+                    saved = replace(t, id=first_id + count)
+                    f.write(json.dumps(saved.to_dict(), ensure_ascii=False) + "\n")
+                    count += 1
         return count
 
     def get(self, transaction_id: int) -> Transaction | None:
@@ -76,29 +138,31 @@ class TransactionRepository:
 
     def update(self, transaction_id: int, changes: dict[str, Any]) -> Transaction | None:
         """거래의 일부 값을 바꿔요. 바뀐 거래를 돌려주고, 없는 id면 None이에요."""
-        if self.get(transaction_id) is None:
-            return None
+        with file_lock(self.data_dir):
+            if self.get(transaction_id) is None:
+                return None
 
-        updated: Transaction | None = None
+            updated: Transaction | None = None
 
-        def generate() -> Iterator[Transaction]:
-            nonlocal updated
-            for t in self.iter_all():
-                if t.id == transaction_id:
-                    updated = replace(t, **changes)
-                    yield updated
-                else:
-                    yield t
+            def generate() -> Iterator[Transaction]:
+                nonlocal updated
+                for t in self.iter_all():
+                    if t.id == transaction_id:
+                        updated = replace(t, **changes)
+                        yield updated
+                    else:
+                        yield t
 
-        self._rewrite(generate())
-        return updated
+            self._rewrite(generate())
+            return updated
 
     def delete(self, transaction_id: int) -> bool:
         """거래를 삭제해요. 없는 id면 False예요."""
-        if self.get(transaction_id) is None:
-            return False
-        self._rewrite(t for t in self.iter_all() if t.id != transaction_id)
-        return True
+        with file_lock(self.data_dir):
+            if self.get(transaction_id) is None:
+                return False
+            self._rewrite(t for t in self.iter_all() if t.id != transaction_id)
+            return True
 
     def count_by_category(self) -> dict[str, int]:
         """카테고리별로 거래가 몇 건인지 세요."""
@@ -120,16 +184,17 @@ class TransactionRepository:
                 else:
                     yield t
 
-        self._rewrite(generate())
+        with file_lock(self.data_dir):
+            self._rewrite(generate())
         return changed
 
     def _rewrite(self, transactions: Iterable[Transaction]) -> None:
-        """파일을 임시 파일에 먼저 다 쓰고, 끝나면 바꿔치기해요. (원자적 교체)"""
-        tmp_path = self.path.with_name(self.path.name + ".tmp")
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            for t in transactions:
-                f.write(json.dumps(t.to_dict(), ensure_ascii=False) + "\n")
-        os.replace(tmp_path, self.path)
+        """거래 전체를 안전하게 다시 써요. (임시 파일 + 백업 + 교체)
+        반드시 file_lock 안에서 불러야 해요."""
+        write_lines_safely(
+            self.path,
+            (json.dumps(t.to_dict(), ensure_ascii=False) for t in transactions),
+        )
 
 
 class CategoryStore:
@@ -169,26 +234,30 @@ class CategoryStore:
     def add(self, name: str) -> bool:
         """카테고리를 추가해요. 이미 있거나 빈 이름이면 False예요."""
         name = self.normalize(name)
-        if not name or self.exists(name):
-            return False
-        with open(self.path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"name": name}, ensure_ascii=False) + "\n")
-        return True
+        with file_lock(self.data_dir):
+            if not name or self.exists(name):
+                return False
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"name": name}, ensure_ascii=False) + "\n")
+            return True
 
     def remove(self, name: str) -> bool:
         """카테고리를 삭제해요. 없는 이름이면 False예요."""
         name = self.normalize(name)
-        names = self.list_all()
-        if name not in names:
-            return False
-        names.remove(name)
-        self._rewrite(names)
-        return True
+        with file_lock(self.data_dir):
+            names = self.list_all()
+            if name not in names:
+                return False
+            names.remove(name)
+            self._rewrite(names)
+            return True
 
     def _rewrite(self, names: list[str]) -> None:
-        """카테고리 파일 전체를 다시 써요."""
-        lines = [json.dumps({"name": n}, ensure_ascii=False) for n in names]
-        write_lines_safely(self.path, lines)
+        """카테고리 파일 전체를 안전하게 다시 써요."""
+        write_lines_safely(
+            self.path,
+            (json.dumps({"name": n}, ensure_ascii=False) for n in names),
+        )
 
 
 class BudgetStore:
@@ -219,10 +288,13 @@ class BudgetStore:
 
     def set(self, month: str, amount: int) -> None:
         """그 달의 예산을 저장해요. 이미 있으면 새 금액으로 바꿔요."""
-        budgets = self.load_all()
-        budgets[month] = amount
-        lines = [
-            json.dumps({"month": m, "amount": a}, ensure_ascii=False)
-            for m, a in sorted(budgets.items())
-        ]
-        write_lines_safely(self.path, lines)
+        with file_lock(self.data_dir):
+            budgets = self.load_all()
+            budgets[month] = amount
+            write_lines_safely(
+                self.path,
+                (
+                    json.dumps({"month": m, "amount": a}, ensure_ascii=False)
+                    for m, a in sorted(budgets.items())
+                ),
+            )
